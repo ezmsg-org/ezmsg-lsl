@@ -11,7 +11,7 @@ dependencies = [
     "ezmsg>=3.10.0b7",
     "ezmsg-baseproc>=1.17.0",
     "numpy>=1.26.4",
-    "pylsl>=1.19.0",
+    "pylsl>=1.19.1",
 ]
 dynamic = ["version"]
 
