@@ -6,6 +6,7 @@ import typing
 import numpy as np
 import numpy.typing as npt
 import pylsl
+from ezmsg.baseproc.util.clocksync import SteadyClockSync, get_steady_clock_sync
 
 
 def _sample_clock_pair(i: int) -> typing.Tuple[float, float]:
@@ -42,7 +43,22 @@ async def acollect_timestamp_pairs(
 
 
 class ClockSync:
-    _instance = None
+    """Singleton converter between LSL's ``local_clock()`` and Python's ``time.monotonic()``.
+
+    Backed by :class:`ezmsg.baseproc.SteadyClockSync` (``liblsl`` uses C++
+    ``std::chrono::steady_clock``), which selects the minimal platform-appropriate
+    strategy (identity on Linux and Windows Python >= 3.12; bracketed median with
+    immediate sleep-jump detection on macOS; tick-edge-aligned drift tracking on
+    Windows Python < 3.12) without a background thread or EMA jitter.
+
+    Offset convention (preserved for backward compatibility)::
+
+        offset = time.monotonic() - pylsl.local_clock()
+        system_ts = lsl_ts + offset
+        lsl_ts = system_ts - offset
+    """
+
+    _instance: typing.Optional["ClockSync"] = None
     _lock = threading.Lock()
 
     def __new__(cls, *args, **kwargs):
@@ -51,82 +67,37 @@ class ClockSync:
                 cls._instance = super().__new__(cls)
         return cls._instance
 
-    def __init__(self, alpha: float = 0.1, min_interval: float = 0.1, run_thread: bool = True):
-        if not hasattr(self, "_initialized"):
-            self._alpha = alpha
-            self._interval = min_interval
-            self._initialized = True
-            self._last_time = time.monotonic() - 1e9
-            self._running = False
-            self._thread: typing.Optional[threading.Thread] = None
-            self._task: typing.Optional[asyncio.Task] = None
-            # Do first burst so we have a real offset even before the thread starts.
-            xs, ys = collect_timestamp_pairs(100)
-            self._offset: float = np.mean(ys - xs)
+    def __init__(self, alpha: float = 0.1, min_interval: float = 0.1, run_thread: bool = False):
+        # Parameters kept for backward compatibility; SteadyClockSync requires no
+        # EMA smoothing or background polling thread.
+        with self._lock:
+            if not hasattr(self, "_sync"):
+                self._sync: SteadyClockSync = get_steady_clock_sync()
 
-            if run_thread:
-                self.start()
+    def run_once(self, n: int = 4, force: bool = False) -> None:
+        if force:
+            self._sync.recalibrate()
 
-    def _update_offset(self, xs: np.ndarray, ys: np.ndarray) -> None:
-        offset = np.mean(ys - xs)
-        self._offset = (1 - self._alpha) * self._offset + self._alpha * offset
-        self._last_time = time.monotonic()
+    async def arun_once(self, n: int = 4, force: bool = False) -> None:
+        if force:
+            self._sync.recalibrate()
 
-    def _should_update(self, force: bool = False) -> bool:
-        return force or (time.monotonic() - self._last_time) > self._interval
+    def start(self) -> None:
+        pass
 
-    def run_once(self, n: int = 4, force: bool = False):
-        if self._should_update(force):
-            self._update_offset(*collect_timestamp_pairs(n))
+    async def astart(self) -> None:
+        pass
 
-    async def arun_once(self, n: int = 4, force: bool = False):
-        if self._should_update(force):
-            self._update_offset(*await acollect_timestamp_pairs(n))
+    async def astop(self) -> None:
+        pass
 
-    def _run(self):
-        while self._running:
-            time.sleep(self._interval)
-            self.run_once(4, True)
-
-    async def _arun(self):
-        try:
-            while True:
-                await asyncio.sleep(self._interval)
-                await self.arun_once(4, True)
-        except asyncio.CancelledError:
-            pass
-
-    def start(self):
-        if self._thread is not None and self._thread.is_alive():
-            return
-        self._running = True
-        self._thread = threading.Thread(target=self._run)
-        self._thread.daemon = True
-        self._thread.start()
-
-    async def astart(self):
-        if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._arun())
-
-    async def astop(self):
-        if self._task is not None:
-            self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                pass
-            self._task = None
-
-    def stop(self):
-        self._running = False
-        if self._task is not None:
-            self._task.cancel()
-            self._task = None
+    def stop(self) -> None:
+        pass
 
     @property
     def offset(self) -> float:
-        with self._lock:
-            return self._offset
+        """Current ``time.monotonic() - pylsl.local_clock()`` offset in seconds."""
+        return -self._sync.offset
 
     @typing.overload
     def lsl2system(self, lsl_timestamp: float) -> float: ...
@@ -135,9 +106,7 @@ class ClockSync:
     def lsl2system(self, lsl_timestamp: npt.NDArray[float]) -> npt.NDArray[float]: ...
 
     def lsl2system(self, lsl_timestamp):
-        # offset = system - lsl --> system = lsl + offset
-        with self._lock:
-            return lsl_timestamp + self._offset
+        return self._sync.steady_to_monotonic(lsl_timestamp)
 
     @typing.overload
     def system2lsl(self, system_timestamp: float) -> float: ...
@@ -146,6 +115,4 @@ class ClockSync:
     def system2lsl(self, system_timestamp: npt.NDArray[float]) -> npt.NDArray[float]: ...
 
     def system2lsl(self, system_timestamp):
-        # offset = system - lsl --> lsl = system - offset
-        with self._lock:
-            return system_timestamp - self._offset
+        return self._sync.monotonic_to_steady(system_timestamp)

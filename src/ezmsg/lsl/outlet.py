@@ -1,6 +1,5 @@
 import hashlib
 import re
-import time
 import typing
 
 import ezmsg.core as ez
@@ -127,8 +126,8 @@ class LSLOutletSettings(ez.Settings):
     assume_lsl_clock: bool = False
     """
     When `use_message_timestamp` is True, this indicates whether the incoming timestamps were already in the
-    lsl clock (see :obj:`LslInletSettings`). If False, the incoming timestamps are assumed to be in the system
-    time.time clock and are converted to the lsl clock.
+    lsl clock (see :obj:`LSLInletSettings`). If False, the incoming timestamps are assumed to be in the system
+    ``time.monotonic`` clock and are converted to the lsl clock.
     Note: Ignored when use_message_timestamp is False.
     """
 
@@ -225,7 +224,7 @@ class OutletProcessor(BaseStatefulConsumer[LSLOutletSettings, AxisArray, LSLOutl
             if not self.settings.assume_lsl_clock:
                 ts = self._state.clock_sync.system2lsl(ts)
         else:
-            ts = self._state.clock_sync.system2lsl(time.monotonic())
+            ts = pylsl.local_clock()
         dat = dat.reshape(dat.shape[0], -1)
 
         if self._state.outlet.channel_format == pylsl.cf_string:

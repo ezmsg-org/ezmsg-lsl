@@ -43,8 +43,8 @@ class _NoClockSync:
         return t
 
 
-def _producer(info=None, **settings):
-    producer = LSLInletProducer(settings=LSLInletSettings(use_lsl_clock=True, **settings))
+def _producer(info=None, *, use_lsl_clock: bool = True, **settings):
+    producer = LSLInletProducer(settings=LSLInletSettings(use_lsl_clock=use_lsl_clock, **settings))
     producer._state.clock_sync = _NoClockSync()
     _reconnect(producer, info)
     return producer
@@ -186,11 +186,13 @@ def test_without_proc_dejitter_runs_keep_their_raw_first_timestamp():
     assert msg.axes["time"].offset == stamps[0]
 
 
-def test_arrival_time_stamps_the_newest_sample_now():
-    producer = _producer(use_arrival_time=True)
-    before = time.monotonic()
+@pytest.mark.parametrize("use_lsl_clock", [False, True])
+def test_arrival_time_stamps_the_newest_sample_now(use_lsl_clock: bool):
+    clock = pylsl.local_clock if use_lsl_clock else time.monotonic
+    producer = _producer(use_arrival_time=True, use_lsl_clock=use_lsl_clock)
+    before = clock()
     first, second = _pull(producer, np.concatenate([_stamps(100.0, 30), _stamps(103.0, 20)]))
-    after = time.monotonic()
+    after = clock()
     newest = second.axes["time"].offset + 19 / SRATE
     assert before <= newest <= after
     # The break keeps its length.
