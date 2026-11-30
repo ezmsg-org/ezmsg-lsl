@@ -243,14 +243,14 @@ class LSLInletSettings(ez.Settings):
 
     use_arrival_time: bool = False
     """
-    Whether to ignore the LSL timestamps and use the time.time of the pull (True).
+    Whether to ignore the LSL timestamps and use the arrival time of the pull (True).
     If False (default), the LSL (send) timestamps are used.
-    Send times may be converted from LSL clock to time.time clock. See `use_lsl_clock`.
+    Send times may be converted from LSL clock to ``time.monotonic`` clock. See `use_lsl_clock`.
     """
 
     use_lsl_clock: bool = False
     """
-    Whether the AxisArray.Axis.offset should use LSL's clock (True) or time.time's clock (False -- default).
+    Whether the AxisArray.Axis.offset should use LSL's clock (True) or ``time.monotonic``'s clock (False -- default).
     """
 
     processing_flags: int = pylsl.proc_ALL
@@ -835,9 +835,8 @@ class LSLInletProducer(BaseStatefulProducer[LSLInletSettings, typing.Optional[Ax
         if snapshot.use_arrival_time:
             # Drop the sender stamps: the newest sample arrived "now" and the rest keep their
             # spacing before it. Useful when playing back old XDF files.
-            times = time.monotonic() - (last_raw - times)
-            if snapshot.use_lsl_clock:
-                times = snapshot.clock_sync.system2lsl(times)
+            now = pylsl.local_clock() if snapshot.use_lsl_clock else time.monotonic()
+            times = now - (last_raw - times)
         elif not snapshot.use_lsl_clock:
             # Keep the sender clock but convert to system time.
             times = snapshot.clock_sync.lsl2system(times)
