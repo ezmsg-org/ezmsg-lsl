@@ -360,13 +360,12 @@ class LSLInletSettings(ez.Settings):
         either resets downstream state without renaming the stream.
     """
 
-    max_chunklen: int = 1
+    max_chunklen: int = 0
     """
-    Maximum samples per transmission chunk requested from liblsl. The default
-    of 1 requests immediate transmission even if the sender buffers samples.
-    Set to 0 to use the sender's chunking, for example on high-rate streams
-    whose outlet explicitly flushes each push. A positive limit can split a
-    sender's burst into smaller writes. Independent of ``max_pull_samples``.
+    Transmission chunk length requested from liblsl, in samples. The default
+    of 0 follows the outlet's chunking. Set to 1 to request immediate delivery
+    even if the outlet buffers samples with ``pushthrough=False``. This restores
+    the previous inlet behavior. Independent of ``max_pull_samples``.
     """
 
     def __post_init__(self) -> None:

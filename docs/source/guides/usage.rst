@@ -135,10 +135,14 @@ Transmission and pull sizes
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 ``max_chunklen`` controls the transmission chunk size requested from liblsl.
-The default of 1 lets a receiver get individual samples even when the sender
-buffers them. For broadband streams that flush every push, try 0 to follow the
-sender's chunking and reduce the number of writes. If the sender uses
-``pushthrough=False``, this can delay delivery until it flushes.
+The default of 0 follows the outlet's chunking. This can reduce overhead
+for high-rate streams whose outlets flush each push.
+
+.. important::
+
+   Earlier versions always requested ``max_chunklen=1``. If your outlet uses
+   ``pushthrough=False``, the new default may delay a partial burst until the
+   outlet flushes it. Set ``max_chunklen=1`` to restore the previous behavior.
 
 Each pull waits for one sample and drains available samples up to
 ``max_pull_samples`` or the local buffer capacity, whichever is smaller.

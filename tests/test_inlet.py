@@ -26,7 +26,7 @@ from ezmsg.lsl.inlet import LSLInfo, LSLInletProducer, LSLInletSettings, LSLInle
 def test_inlet_init_defaults():
     settings = LSLInletSettings(info=LSLInfo(name="", type=""))
     _ = LSLInletUnit(settings)
-    assert settings.max_chunklen == 1
+    assert settings.max_chunklen == 0
 
 
 @pytest.mark.parametrize("limit", [-1, 0.5, True, 2**31])
@@ -36,12 +36,13 @@ def test_invalid_chunk_length(limit):
 
 
 @pytest.mark.parametrize("direct", [False, True])
-@pytest.mark.parametrize("limit", [0, 1, 32])
+@pytest.mark.parametrize("limit", [None, 0, 1, 32])
 def test_transmission_chunk_length_is_independent_of_pull_size(monkeypatch, direct, limit):
     from unittest.mock import Mock
 
     info = LSLInfo(name="test", type="EEG", channel_count=2, channel_format="float32")
-    settings = LSLInletSettings(info=info, max_chunklen=limit, max_pull_samples=600)
+    kwargs = {} if limit is None else {"max_chunklen": limit}
+    settings = LSLInletSettings(info=info, max_pull_samples=600, **kwargs)
     producer = LSLInletProducer(settings=settings)
     inlet = Mock()
     monkeypatch.setattr(pylsl, "StreamInlet", inlet)
@@ -50,7 +51,7 @@ def test_transmission_chunk_length_is_independent_of_pull_size(monkeypatch, dire
         producer._try_connect()
     else:
         producer._open_inlet(pylsl.StreamInfo("test", "EEG", 2, 100))
-    assert inlet.call_args.kwargs["max_chunklen"] == limit
+    assert inlet.call_args.kwargs["max_chunklen"] == (0 if limit is None else limit)
     inlet.return_value.open_stream.assert_called_once()
 
 
