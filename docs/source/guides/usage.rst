@@ -131,16 +131,30 @@ You can control this behavior:
    )
 
 
-Buffer Size
-^^^^^^^^^^^
+Transmission and pull sizes
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Control how much data is pulled at once:
+``max_chunklen`` controls the transmission chunk size requested from liblsl.
+The default of 0 follows the outlet's chunking. This can reduce overhead
+for high-rate streams whose outlets flush each push.
+
+.. important::
+
+   Earlier versions always requested ``max_chunklen=1``. If your outlet uses
+   ``pushthrough=False``, the new default may delay a partial burst until the
+   outlet flushes it. Set ``max_chunklen=1`` to restore the previous behavior.
+
+Each pull waits for one sample and drains available samples up to
+``max_pull_samples`` or the local buffer capacity, whichever is smaller.
+It can return a partial burst or several bursts together.
 
 .. code-block:: python
 
    LSLInletSettings(
        info=LSLInfo(name="MyStream"),
-       local_buffer_dur=1.0,  # Buffer up to 1 second of data
+       max_chunklen=0,
+       max_pull_samples=None,  # Use the full local fetch buffer
+       local_buffer_dur=1.0,
    )
 
 
@@ -327,7 +341,7 @@ Troubleshooting
   - Ensure no firewall is blocking LSL traffic (UDP ports)
 
 **High latency**:
-  - Reduce ``local_buffer_dur`` for faster updates
+  - Check the sender's flush behavior and the inlet's ``max_chunklen``
   - Check system load and network conditions
 
 **Clock drift**:

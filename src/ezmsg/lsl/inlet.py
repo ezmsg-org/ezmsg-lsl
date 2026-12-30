@@ -360,7 +360,17 @@ class LSLInletSettings(ez.Settings):
         either resets downstream state without renaming the stream.
     """
 
+    max_chunklen: int = 0
+    """
+    Transmission chunk length requested from liblsl, in samples. The default
+    of 0 follows the outlet's chunking. Set to 1 to request immediate delivery
+    even if the outlet buffers samples with ``pushthrough=False``. This restores
+    the previous inlet behavior. Independent of ``max_pull_samples``.
+    """
+
     def __post_init__(self) -> None:
+        if type(self.max_chunklen) is not int or not 0 <= self.max_chunklen <= 2**31 - 1:
+            raise ValueError("max_chunklen must be an integer between 0 and 2147483647")
         if self.distinct_key_per_connection:
             warnings.warn(
                 "distinct_key_per_connection is deprecated: a reconnect that breaks the stream now starts "
@@ -496,7 +506,7 @@ class LSLInletProducer(BaseStatefulProducer[LSLInletSettings, typing.Optional[Ax
             )
             inlet = pylsl.StreamInlet(
                 strm_info,
-                max_chunklen=1,
+                max_chunklen=self.settings.max_chunklen,
                 recover=_RECOVER,
                 processing_flags=self._inlet_flags(info.nominal_srate),
             )
@@ -549,7 +559,7 @@ class LSLInletProducer(BaseStatefulProducer[LSLInletSettings, typing.Optional[Ax
         """Create a StreamInlet from a discovered StreamInfo and set up buffers/template."""
         self._state.inlet = pylsl.StreamInlet(
             strm_info,
-            max_chunklen=1,
+            max_chunklen=self.settings.max_chunklen,
             recover=_RECOVER,
             processing_flags=self._inlet_flags(strm_info.nominal_srate()),
         )
